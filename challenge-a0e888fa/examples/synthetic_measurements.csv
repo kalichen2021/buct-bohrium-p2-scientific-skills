@@ -1,0 +1,5 @@
+sample_id,date,replicate,conc,unit,zero_value,matrix
+S001,2024/01/02,R1,1,mg/L,0,合成水样
+S002,2024-01-03,R1,500,μg/mL,0,合成水样
+S003,2024/01/04,R1,ND,mg/L,0,合成水样
+S004,2024/01/05,R1,0,mg/L,0,合成水样

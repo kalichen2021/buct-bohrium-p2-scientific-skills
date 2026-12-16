@@ -1,0 +1,28 @@
+{
+  "case_id": "synthetic-example",
+  "output_contract": {
+    "case_id": "synthetic-example",
+    "status": "pending",
+    "analysis_result": {
+      "cleaned_table": "",
+      "cleaned_json": "",
+      "statistics": {},
+      "record_counts": {},
+      "contract_only_marker": "preserve-this-synthetic-marker"
+    },
+    "evidence": {
+      "sources": [],
+      "rules": {},
+      "logs": [],
+      "nested_marker": {"keep": true}
+    },
+    "artifacts": {},
+    "uncertainty": [],
+    "review_items": [],
+    "change_records": [],
+    "quality_checks": {},
+    "reproducibility": {},
+    "custom_nested": {"opaque": [1, {"retain": "yes"}]},
+    "nullable_field": null
+  }
+}

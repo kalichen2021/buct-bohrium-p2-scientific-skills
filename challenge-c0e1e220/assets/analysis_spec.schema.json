@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Auditable statistical analysis specification",
+  "type": "object",
+  "required": ["datasets", "variables", "analyses"],
+  "properties": {
+    "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.05},
+    "confidence_level": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.95},
+    "datasets": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "path"],
+        "properties": {
+          "type": {"enum": ["csv", "sqlite"]},
+          "path": {"type": "string", "description": "Absolute path or path relative to material-dir; must stay inside material root."},
+          "query": {"type": "string", "description": "Required read-only SELECT/WITH statement for sqlite."},
+          "encoding": {"type": "string", "default": "utf-8"},
+          "na_values": {"description": "Optional exact CSV missing token(s), applied to declared analysis fields only after raw-string duplicate auditing; the raw key view remains unchanged."},
+          "cleaning": {"type": "object", "description": "Optional per-dataset overrides for the global cleaning policies."}
+        }
+      }
+    },
+    "variables": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "description": "Only fields actually used as numeric inputs by an analysis are numerically converted, after the raw-string audit; unused numeric-looking fields remain strings.",
+        "properties": {
+          "kind": {"enum": ["numeric", "categorical"]},
+          "unit": {"type": "string", "description": "Verified unit; use unitless only when genuinely dimensionless."},
+          "label": {"type": "string"},
+          "source": {"type": "string", "description": "Data-dictionary location or field definition."}
+        }
+      }
+    },
+    "cleaning": {
+      "type": "object",
+      "properties": {
+        "duplicate_policy": {"enum": ["none", "exact", "key_first"], "default": "none", "description": "exact/key_first use raw string keys and raw non-key cells before NA/numeric conversion. key_first rejects every raw non-key conflict without deletion; only complete raw duplicates may collapse."},
+        "key": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}, "description": "Required for key_first. Exact raw strings: no trim, case, numeric or Unicode normalization; 01/1, 1/1.0 and scientific/whitespace variants stay distinct. CSV missing-like keys and SQLite NULL/empty keys are retained, never deduplicated as unknown identities."},
+        "missing_tokens": {"type": "array", "description": "Explicit missing tokens applied after raw duplicate auditing; never treated as zero."},
+        "outlier_policy": {"enum": ["flag", "exclude"], "default": "flag"},
+        "outlier_variables": {"type": "array", "items": {"type": "string"}, "description": "Each present field must be a declared numeric variable actually used by an analysis."},
+        "high_missing_block_fraction": {"type": "number", "default": 0.5}
+      }
+    },
+    "analyses": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "dataset", "kind"],
+        "properties": {
+          "id": {"type": "string"},
+          "dataset": {"type": "string"},
+          "kind": {"enum": ["descriptive", "independent", "paired", "multi", "categorical"]},
+          "value": {"type": "string"},
+          "group": {"type": "string"},
+          "group_order": {"type": "array", "minItems": 2, "items": {"type": "string"}, "description": "Complete coverage and direction declaration for every observed non-missing group, never a filter. Any unlisted observed group is fatal; independent requires exactly two groups and multi at least three. If omitted, all observed groups are sorted and covered."},
+          "before": {"type": "string"},
+          "after": {"type": "string"},
+          "row": {"type": "string"},
+          "column": {"type": "string"},
+          "by": {"type": "string"}
+        }
+      }
+    }
+  }
+}

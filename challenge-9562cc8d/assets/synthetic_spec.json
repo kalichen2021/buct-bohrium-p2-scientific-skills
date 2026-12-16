@@ -1,0 +1,68 @@
+{
+  "case_id": "synthetic-demo-not-official",
+  "cleaning": {
+    "missing_tokens": ["NA", "not measured"],
+    "duplicates": "flag",
+    "outliers": "flag_iqr",
+    "outlier_columns": ["response", "biomarker"]
+  },
+  "export": {
+    "formats": ["png", "svg", "pdf"],
+    "dpi": 300,
+    "width_in": 6.4,
+    "height_in": 4.2,
+    "font_family": ["DejaVu Sans"],
+    "strict_fonts": true,
+    "font_size": 9,
+    "tick_size": 8
+  },
+  "uncertainty": [
+    "合成示例仅验证软件链路，不代表任何正式案例、生物结论或官方成绩。",
+    "处理组比较跨时间点汇总，仅作描述；时间趋势与散点关系不构成因果证据。"
+  ],
+  "figures": [
+    {
+      "id": "synthetic_comparison",
+      "chart": "point",
+      "title": "Synthetic comparison (example only)",
+      "data_status": "合成示例（非正式案例结果）",
+      "x": "treatment",
+      "x_order": ["Control", "Treatment"],
+      "y": "response",
+      "aggregation": "mean",
+      "error": "sd",
+      "raw_points": true,
+      "zero_baseline": false,
+      "baseline_rationale": "点图以位置编码均值而非以长度编码；聚焦观测范围，图注明确非零基线。",
+      "units": {"y": "mmol/L"},
+      "limitations": "合成数据；跨 day 汇总，误差线为组内样本 SD，不是组间不确定性的唯一度量。"
+    },
+    {
+      "id": "synthetic_trend",
+      "chart": "line",
+      "title": "Synthetic time trend (example only)",
+      "data_status": "合成示例（非正式案例结果）",
+      "x": "day",
+      "y": "response",
+      "group": "treatment",
+      "group_order": ["Control", "Treatment"],
+      "aggregation": "mean",
+      "error": "se",
+      "units": {"x": "days", "y": "mmol/L"},
+      "limitations": "合成数据；每点为相同 replicate 的描述性均值，SE=样本SD/sqrt(n)，未拟合重复测量模型。"
+    },
+    {
+      "id": "synthetic_relationship",
+      "chart": "scatter",
+      "title": "Synthetic marker relationship (example only)",
+      "data_status": "合成示例（非正式案例结果）",
+      "x": "biomarker",
+      "y": "response",
+      "group": "treatment",
+      "group_order": ["Control", "Treatment"],
+      "trendline": false,
+      "units": {"x": "mg/L", "y": "mmol/L"},
+      "limitations": "合成数据；未自动拟合回归或推断因果，颜色同时由点形冗余编码。"
+    }
+  ]
+}

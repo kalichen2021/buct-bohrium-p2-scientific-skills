@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Field-level aggregate transcription cleaning rules, version 1",
+  "type": "object",
+  "required": ["version", "input", "columns"],
+  "properties": {
+    "version": {"const": "1"},
+    "input": {
+      "type": "object",
+      "properties": {
+        "format": {"enum": ["csv", "tsv", "json", "sqlite"]},
+        "encoding": {"type": "string", "description": "Strict IANA/Python encoding; auto accepts only BOM or UTF-8."},
+        "delimiter": {
+          "oneOf": [
+            {"const": "auto"},
+            {"type": "string", "minLength": 1, "maxLength": 1}
+          ]
+        },
+        "records_path": {"type": "string", "description": "Dot-separated path to a JSON record list."},
+        "table": {"type": "string", "description": "SQLite table, queried read-only."}
+      },
+      "additionalProperties": false
+    },
+    "record_id_column": {"type": "string"},
+    "missing_tokens": {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}},
+    "columns": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/columnRule"}
+    },
+    "duplicates": {
+      "type": "object",
+      "properties": {
+        "exact_action": {"enum": ["flag", "exclude"]},
+        "business_key": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "key_normalization": {
+          "type": "object",
+          "properties": {
+            "trim": {"type": "boolean", "default": true},
+            "casefold": {"type": "boolean", "default": true}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "columnRule": {
+      "type": "object",
+      "properties": {
+        "type": {"enum": ["string", "number", "date", "datetime"], "default": "string"},
+        "missing_tokens": {"type": "array"},
+        "sentinels": {
+          "oneOf": [
+            {"type": "array"},
+            {"type": "object", "additionalProperties": {"const": "sentinel_missing"}}
+          ]
+        },
+        "not_detected_tokens": {"type": "array"},
+        "below_detection_limit_tokens": {"type": "array"},
+        "below_detection_limit_prefixes": {"type": "array", "items": {"type": "string"}},
+        "invalid_action": {"enum": ["null", "keep"], "default": "null"},
+        "out_of_range_action": {"enum": ["flag_keep", "flag_null"], "default": "flag_keep"},
+        "valid_range": {
+          "type": "object",
+          "properties": {
+            "min": {"type": ["string", "number"]},
+            "max": {"type": ["string", "number"]},
+            "min_inclusive": {"type": "boolean", "default": true},
+            "max_inclusive": {"type": "boolean", "default": true}
+          },
+          "additionalProperties": false
+        },
+        "unit": {
+          "type": "object",
+          "anyOf": [{"required": ["target"]}, {"required": ["to"]}],
+          "properties": {
+            "target": {"type": "string"},
+            "column": {"type": "string"},
+            "source": {"type": "string"},
+            "from": {"type": "string"},
+            "factor": {"type": ["string", "number"]},
+            "offset": {"type": ["string", "number"]},
+            "mapping": {
+              "type": "object",
+              "additionalProperties": {
+                "oneOf": [
+                  {"type": ["string", "number"]},
+                  {
+                    "type": "object",
+                    "properties": {
+                      "factor": {"type": ["string", "number"]},
+                      "offset": {"type": ["string", "number"]}
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "decimal_places": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "thousands_separator": {"type": "string", "minLength": 1, "maxLength": 1},
+        "decimal_separator": {"type": "string", "minLength": 1, "maxLength": 1},
+        "input_formats": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "output_format": {"type": "string"},
+        "assume_timezone": {"const": "UTC"},
+        "require_timezone": {"type": "boolean"},
+        "allowed_values": {"type": "array"},
+        "normalize": {
+          "type": "object",
+          "properties": {
+            "trim": {"type": "boolean"},
+            "casefold": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

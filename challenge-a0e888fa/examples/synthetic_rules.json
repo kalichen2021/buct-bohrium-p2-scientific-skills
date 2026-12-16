@@ -1,0 +1,33 @@
+{
+  "version": "1",
+  "input": {"format": "csv", "encoding": "utf-8", "delimiter": ","},
+  "record_id_column": "sample_id",
+  "missing_tokens": ["", "NA"],
+  "columns": {
+    "sample_id": {"type": "string", "normalize": {"trim": true}},
+    "date": {
+      "type": "date",
+      "input_formats": ["%Y/%m/%d", "%Y-%m-%d"],
+      "output_format": "%Y-%m-%d"
+    },
+    "replicate": {"type": "string", "normalize": {"trim": true}},
+    "conc": {
+      "type": "number",
+      "not_detected_tokens": ["ND"],
+      "unit": {
+        "column": "unit",
+        "target": "mg/L",
+        "mapping": {"mg/L": "1", "μg/mL": "0.001"},
+        "decimal_places": 4
+      },
+      "valid_range": {"min": "0", "max": "1000"},
+      "out_of_range_action": "flag_keep"
+    },
+    "zero_value": {"type": "number", "valid_range": {"min": "0", "max": "1"}}
+  },
+  "duplicates": {
+    "exact_action": "flag",
+    "business_key": ["sample_id", "date", "replicate"],
+    "key_normalization": {"trim": true, "casefold": true}
+  }
+}

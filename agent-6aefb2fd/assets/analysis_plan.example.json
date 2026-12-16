@@ -1,0 +1,34 @@
+{
+  "plan_version": "1.4.0",
+  "source": {
+    "type": "sqlite",
+    "path": "synthetic_measurements.sqlite",
+    "table": "measurements",
+    "query": null
+  },
+  "fields": {
+    "treatment": {"source": "treatment", "dtype": "string", "unit": "not_applicable"},
+    "response": {"source": "response", "dtype": "float", "unit": "mg/L"},
+    "dose_mg": {"source": "dose_g", "dtype": "float", "unit_in": "g", "unit_out": "mg", "factor": 1000, "offset": 0}
+  },
+  "cleaning": {
+    "missing_tokens": ["", "NA", "N/A", "null", "None", "NaN"],
+    "required": ["treatment"],
+    "missing_policy": "retain",
+    "non_finite_policy": "error",
+    "duplicate_policy": "drop_exact",
+    "outlier_policy": "flag",
+    "outlier_iqr_multiplier": 1.5
+  },
+  "analysis": {
+    "kind": "group",
+    "group": "treatment",
+    "outcomes": ["response", "dose_mg"],
+    "alpha": 0.05,
+    "bootstrap_resamples": 300
+  },
+  "report": {
+    "label": "合成示例 / SYNTHETIC EXAMPLE — 非正式案例、非官方成绩。",
+    "uncertainty": ["合成数据只验证运行链，不支持真实科研结论。"]
+  }
+}

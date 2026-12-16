@@ -1,0 +1,3 @@
+column_name,semantic_role,data_type,source_unit,target_unit,missing_tokens,sentinel_tokens,not_detected_tokens,bdl_prefixes,valid_min,valid_max,out_of_range_action,business_key_member,evidence_locator,review_status
+example_only,sample_identifier,string,,,,,,,,,,false,data_dictionary:row-1,replace_all_example_values
+example_only,measurement,number,source-unit-from-dictionary,target-unit-from-workorder,,,,,,,flag_keep,true,data_dictionary:row-2,replace_all_example_values
