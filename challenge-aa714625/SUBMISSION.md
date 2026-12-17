@@ -55,3 +55,5 @@
 本次保持 `export_artwork.py <要求.json> <作图脚本.py> <输出目录>` 不变，把完整 case/已有 result 的递归深合并、真实 locator/字节数/SHA-256、合同状态映射、原子写入和回读核验收进统一退出路径。`/input/case.json` 存在时，成功、技术失败 2、执行错误 1 都生成真实结果；不存在时保留旧本地模式。临时 case 和交付根仅通过函数参数或 `EXPORT_ARTWORK_CASE_FILE`、`EXPORT_ARTWORK_RESULT_ROOT` 注入，不写本机路径。此次修改针对交付闭环，不声称已提高官方分；是否恢复得分只能由新的官方 Attempt 证明。
 
 本轮在全新工作树 verification/official-zero-revision/（包外证据）只做一次三参数直接调用、无任何 Agent 后处理：嵌套成功例退出 0，单项技术失败和三项技术失败例均退出 2，缺失 artwork 的执行错误退出 1，四者都自动写出完整 result；错误 locator 被拒绝且旧 result 不残留。独立复核确认深字段、既有 result、有序数组、Unicode/null、带空格及中文路径、真实字节/SHA-256 和状态一致，五种篡改反向自检均被检出。原 14 个 EPS 探针与 16 个导出例全部重跑并由独立解析器复核通过，旧模式仍不写 result。上述均为本地合成合同与回归证据，不是新的官方评分。
+
+官方 Attempt 167755 再次为 0 后，自查发现文档仍要求在 `submission/` 目录运行相对路径 `python scripts/export_artwork.py`；官方运行时 Skill 挂载在 `/skills/weekly-skill`、工作目录为 `/app/work`，该相对路径会导致找不到脚本。现已改为 `python /skills/weekly-skill/scripts/export_artwork.py <要求.json> <作图脚本.py> /app/output`，并明确所有运行时调用都使用 Skill 安装目录的绝对路径。此修复只纠正调用说明，导出与结果合同代码不再改动；修复后的官方结果仍须由新 Attempt 验证。

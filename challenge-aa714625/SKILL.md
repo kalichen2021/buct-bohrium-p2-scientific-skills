@@ -5,9 +5,9 @@ description: 按 JSON 规范调用已有 matplotlib make_figure()，导出并实
 
 # 规范导出与文件检查
 
-1. **先读取运行时实际的 `/input/case.json`** 和作图脚本，确认真实 `output_contract`；保持 `file_name`、扩展名和科学内容不变。要求 JSON 仍作为第一个参数传入，完整 case 用于交付合同，不凭猜测解包嵌套要求。在本 `submission/` 目录直接运行，无需 PowerShell；官方案例模式的输出目录使用 `/app/output`：
+1. **先读取运行时实际的 `/input/case.json`** 和作图脚本，确认真实 `output_contract`；保持 `file_name`、扩展名和科学内容不变。要求 JSON 仍作为第一个参数传入，完整 case 用于交付合同，不凭猜测解包嵌套要求。Skill 安装目录是 `/skills/weekly-skill`，工作目录是 `/app/work`，必须使用 Skill 内脚本的绝对路径，不能假设当前目录下有 `scripts/`，无需 PowerShell；官方案例模式的输出目录使用 `/app/output`：
    ```sh
-   python scripts/export_artwork.py <要求.json> <作图脚本.py> /app/output
+   python /skills/weekly-skill/scripts/export_artwork.py <要求.json> <作图脚本.py> /app/output
    ```
    非官方案例目录仍可使用任意 `<输出目录>`。只要 `/input/case.json` 存在，脚本就会自动完成结果合同，**不要在脚本后再手工拼接 result**。
 2. 脚本真实导入输入模块并调用 `make_figure()`，设置物理尺寸、已安装字体及最小线宽，再按扩展名导出。TIFF 直接渲染到目标像素，不以后续插值冒充原生细节。
