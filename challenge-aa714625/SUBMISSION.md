@@ -2,11 +2,11 @@
 
 本 Skill 面向已有 matplotlib 科研图稿的规范交付：输入为技术要求 JSON 和提供 `make_figure()` 的 Python 脚本，脚本产出严格按 `file_name` 命名的 TIFF/PDF/EPS，以及逐项包含 `required`、`measured`、`pass` 和汇总 `all_pass` 的 `preflight.json`。它处理尺寸、分辨率、色彩、压缩、字体、透明度、线宽、大小、可读性及边缘裁切，避免“预览正常但交付文件不合格”。
 
-不重做科学分析，不篡改数据，不把插值放大或修改 DPI 标签当作细节恢复，也不在未实际运行时声称通过 Adobe、Ghostscript 等外部软件兼容性测试。字体缺失、互相矛盾或格式本身不支持的要求应明确失败。脚本只负责导出和 preflight；正式案例还必须由 Agent 基于运行时实际 `/input/case.json` 深合并完整 `result.json`，保留全部 `output_contract`、`case_id` 及嵌套字段。缺少该结果的裸脚本输出不是最终案例交付。
+不重做科学分析，不篡改数据，不把插值放大或修改 DPI 标签当作细节恢复，也不在未实际运行时声称通过 Adobe、Ghostscript 等外部软件兼容性测试。字体缺失、互相矛盾或格式本身不支持的要求应明确失败。同一个三参数脚本负责导出、preflight，并在检测到运行时 `/input/case.json` 时自动深合并完整 `result.json`，保留全部 `output_contract`、`case_id`、既有 result 及嵌套字段；Agent 的职责是独立复核而非手工拼接。官方案例模式缺少该结果不是最终交付。
 
 # 好作品
 
-最终提交包仅含本目录的 `SKILL.md`、`SUBMISSION.md` 和 `scripts/export_artwork.py`。`SKILL.md` 给出固定调用、真实文件检查、失败退出及 Agent 合并完整结果合同的强制责任；唯一运行脚本为 `scripts/export_artwork.py`，无 PowerShell 依赖。下文提及的 reviews、verification、trials 证据均只位于原工作树的对应目录，不属于提交包，也不作为包内链接或运行依赖；历史实测使用当时可用的 Python 3.10 环境，本机解释器绝对路径只留在工作树执行记录中。
+提交代码与说明仍为 `SKILL.md`、`SUBMISSION.md` 和 `scripts/export_artwork.py` 三个文件，另保留既有 `GITHUB_URL.txt`，不增加运行资源。`SKILL.md` 给出固定调用、真实文件检查、失败退出、脚本自动结果合同及 Agent 独立复核责任；唯一运行脚本为 `scripts/export_artwork.py`，无 PowerShell 依赖。下文提及的 reviews、verification、trials 证据均只位于原工作树的对应目录，不属于提交包，也不作为包内链接或运行依赖；历史实测使用当时可用的 Python 3.10 环境，本机解释器绝对路径只留在工作树执行记录中。
 
 脚本真实调用 `make_figure()`，统一单位与常见字段别名，设置画布、字体和最小线宽。TIFF 按目标像素直接渲染并由 Pillow 回读标签和像素；PDF 解析页框、字体、流内绘图操作符，并可用 Poppler 实际渲染；EPS 做页框、字体、矢量和栅格证据检查。原生 PDF/EPS 扁平透明度改为白底颜色合成，不再主动把透明艺术家栅格化。
 
@@ -46,4 +46,12 @@
 
 在工作树 verification/round2-revision/（包外证据）从零重跑原七例、第一轮修订两例、第二轮既有 flatten 负例和文件名攻击例，并新增 DSC Title 含 `colorimage` 的纯矢量正例，共 12 例。两个文本攻击正例均为 `all_pass=true`、退出 0；两个真实 `colorimage` 负例均如实退出 2；`expected_failure` 仍仅文件大小项失败并退出 2。11 个聚焦探针同时覆盖文本诱饵和六类真实栅格签名，独立复核器未导入导出器，12 例全部通过。真实命令、退出码和 SHA-256 见同一工作树中的 reviews/round2-revision.md 及 verification/round2-revision/ 下 execution.json、raster-evidence-probes.json 与 independent-verification.json（均为包外证据）。
 
-另用含嵌套自定义对象、数组、null 和既有 result 字段的本地 `case.json/output_contract`，模拟 Agent 递归合并真实 `pure image .eps`、preflight、退出码、状态及 `case_id`，生成 `result-contract/result.json`。独立校验器重新解析 locator、核对实际字节/SHA-256、重算 preflight/status，并验证全部原字段保留；18 项检查及删除深层字段的反向自检均通过。这是本地合成合同闭环证据，不冒充官方运行时或官方 result schema；脚本仍只负责导出/preflight，正式交付由 Agent 按实际 case 合同完成。
+另用含嵌套自定义对象、数组、null 和既有 result 字段的本地 `case.json/output_contract`，模拟当时 Agent 递归合并真实 `pure image .eps`、preflight、退出码、状态及 `case_id`，生成 `result-contract/result.json`。独立校验器重新解析 locator、核对实际字节/SHA-256、重算 preflight/status，并验证全部原字段保留；18 项检查及删除深层字段的反向自检均通过。这是历史本地合成合同闭环证据，不冒充官方运行时或官方 result schema。当前版本已把这一收尾职责并入三参数导出器，成功、技术失败和执行错误均自动写 result，Agent 不再依赖手工深合并。
+
+## 官方 Attempt 167657 零分后的交付链修复
+
+委托方提供的官方事实是：Attempt **167657** 已评分且执行完成，但 `harbor_reward=0`，完整评分为 **0**；没有官方 Agent 轨迹、真实 `/input/case.json`、逐案例 verifier 日志或官方 result schema。此前本地 98/100 不是官方成绩，也不能反驳这次零分。代码审查确定存在的工程缺口是：旧 SKILL 把必需的 result 深合并留给 Agent 在脚本后手工完成，裸三参数脚本不生成 result，非零退出后尤其可能中断交付。这是最可疑根因而非有官方日志证实的唯一原因。
+
+本次保持 `export_artwork.py <要求.json> <作图脚本.py> <输出目录>` 不变，把完整 case/已有 result 的递归深合并、真实 locator/字节数/SHA-256、合同状态映射、原子写入和回读核验收进统一退出路径。`/input/case.json` 存在时，成功、技术失败 2、执行错误 1 都生成真实结果；不存在时保留旧本地模式。临时 case 和交付根仅通过函数参数或 `EXPORT_ARTWORK_CASE_FILE`、`EXPORT_ARTWORK_RESULT_ROOT` 注入，不写本机路径。此次修改针对交付闭环，不声称已提高官方分；是否恢复得分只能由新的官方 Attempt 证明。
+
+本轮在全新工作树 verification/official-zero-revision/（包外证据）只做一次三参数直接调用、无任何 Agent 后处理：嵌套成功例退出 0，单项技术失败和三项技术失败例均退出 2，缺失 artwork 的执行错误退出 1，四者都自动写出完整 result；错误 locator 被拒绝且旧 result 不残留。独立复核确认深字段、既有 result、有序数组、Unicode/null、带空格及中文路径、真实字节/SHA-256 和状态一致，五种篡改反向自检均被检出。原 14 个 EPS 探针与 16 个导出例全部重跑并由独立解析器复核通过，旧模式仍不写 result。上述均为本地合成合同与回归证据，不是新的官方评分。

@@ -7,6 +7,8 @@ Exit 0: all checks passed; 2: export exists but a check failed; 1: execution err
 from __future__ import annotations
 
 import contextlib
+import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -698,21 +700,271 @@ def inspect_tiff(path):
                 "compression": COMPRESSION_TAGS.get(tag, f"unknown tag {tag}")}
 
 
+def atomic_write_json(path, value, sort_keys=False):
+    """Write complete JSON in the destination directory, then atomically replace it."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=sort_keys) + "\n",
+                             encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
 def write_report(output_dir, report):
     report["all_pass"] = bool(report["checks"]) and all(c["pass"] for c in report["checks"].values())
-    path = output_dir / "preflight.json"
-    path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    atomic_write_json(output_dir / "preflight.json", report, sort_keys=True)
 
 
-def main(argv):
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def deep_merge(base, patch):
+    """Recursively merge dictionaries without discarding unowned arrays or fields."""
+    if isinstance(base, dict) and isinstance(patch, dict):
+        merged = copy.deepcopy(base)
+        for key, value in patch.items():
+            merged[key] = deep_merge(merged[key], value) if key in merged else copy.deepcopy(value)
+        return merged
+    return copy.deepcopy(patch)
+
+
+def resolve_result_path(contract, result_root, injected_root):
+    """Resolve result_file inside the delivery root, mapping official paths in tests."""
+    raw = contract.get("result_file", "result.json")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ExportError("output_contract.result_file must be a nonempty string")
+    official_prefix = "/app/output/"
+    if injected_root and raw.startswith(official_prefix):
+        target = result_root / raw[len(official_prefix):]
+    else:
+        candidate = Path(raw)
+        target = candidate if candidate.is_absolute() else result_root / candidate
+    target = target.resolve()
+    try:
+        target.relative_to(result_root.resolve())
+    except ValueError as exc:
+        raise ExportError("output_contract.result_file must remain inside the result root") from exc
+    if target == result_root.resolve():
+        raise ExportError("output_contract.result_file must name a file")
+    return target
+
+
+def resolve_artifact_locator(locator, base, result_path, output_dir, case_path):
+    """Resolve a contract locator without assuming it is relative to the process cwd."""
+    path = Path(locator)
+    if path.is_absolute():
+        return path.resolve()
+    bases = {
+        "result_json_parent": result_path.parent,
+        "output_dir": output_dir,
+        "output_root": output_dir,
+        "case_json_parent": case_path.parent,
+    }
+    if base not in bases:
+        raise ExportError(f"Unsupported output_contract.artifact_locator_base: {base!r}")
+    return (bases[base] / path).resolve()
+
+
+def artifact_result(name, spec, actual_path, base, result_path, output_dir, case_path):
+    """Build truthful locator/byte/hash data for this run's artifact, or a missing file."""
+    if spec is None:
+        spec = {}
+    if not isinstance(spec, dict):
+        raise ExportError(f"output_contract.artifacts.{name} must be an object")
+    locator = spec.get("path", spec.get("locator"))
+    if locator is None and actual_path is not None:
+        locator = Path(os.path.relpath(actual_path.resolve(), result_path.parent.resolve())).as_posix()
+    if not isinstance(locator, str) or not locator:
+        raise ExportError(f"Missing artifact locator for {name}")
+    resolved = resolve_artifact_locator(locator, base, result_path, output_dir, case_path)
+    if actual_path is not None and resolved != actual_path.resolve():
+        raise ExportError(f"Contract locator for {name} does not resolve to this run's actual output")
+    exists = actual_path is not None and actual_path.is_file()
+    return {
+        "path": locator,
+        "exists": bool(exists),
+        "bytes": actual_path.stat().st_size if exists else None,
+        "sha256": sha256_file(actual_path) if exists else None,
+    }, resolved
+
+
+def preservation_differences(original, merged, owned=None, path="case"):
+    """Find lost original data while allowing only explicit runtime-owned leaves to change."""
+    differences = []
+    if isinstance(original, dict):
+        if not isinstance(merged, dict):
+            return [f"{path}: object replaced by {type(merged).__name__}"]
+        owned = owned if isinstance(owned, dict) else {}
+        for key, value in original.items():
+            child_path = f"{path}.{key}"
+            if key not in merged:
+                differences.append(f"{child_path}: missing")
+            elif key in owned and not (isinstance(value, dict) and isinstance(owned[key], dict)):
+                continue  # This scalar/array/object is explicitly owned by the runtime patch.
+            else:
+                differences.extend(preservation_differences(value, merged[key], owned.get(key), child_path))
+    elif isinstance(original, list):
+        if merged != original:
+            differences.append(f"{path}: ordered array/scalar content changed")
+    elif merged != original or type(merged) is not type(original):
+        differences.append(f"{path}: value/type changed from {original!r} to {merged!r}")
+    return differences
+
+
+def exact_json_equal(left, right):
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return set(left) == set(right) and all(exact_json_equal(left[key], right[key]) for key in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(exact_json_equal(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def finalize_result(case, case_path, result_path, output_dir, report, exit_code, argv, figure_path):
+    """Deep-merge and reload the complete case result for every export outcome."""
+    contract = case.get("output_contract")
+    if not isinstance(contract, dict):
+        raise ExportError("Official case mode requires an object output_contract")
+    if "case_id" not in case:
+        raise ExportError("Official case mode requires case_id")
+    status = contract.get("status")
+    if not isinstance(status, dict) or not isinstance(status.get("field"), str) or not status["field"]:
+        raise ExportError("output_contract.status.field is required")
+    if "passed" not in status or "failed" not in status:
+        raise ExportError("output_contract.status.passed/failed are required")
+    preflight_path = output_dir / "preflight.json"
+    base = contract.get("artifact_locator_base", "result_json_parent")
+    specs = contract.get("artifacts", {})
+    if not isinstance(specs, dict):
+        raise ExportError("output_contract.artifacts must be an object")
+    figure, resolved_figure = artifact_result(
+        "figure", specs.get("figure"), figure_path, base, result_path, output_dir, case_path)
+    preflight_artifact, resolved_preflight = artifact_result(
+        "preflight", specs.get("preflight"), preflight_path, base, result_path, output_dir, case_path)
+    failed_checks = sorted(name for name, item in report["checks"].items() if item["pass"] is False)
+    failure_reasons = [
+        f"{name}: required={report['checks'][name]['required']!r}; "
+        f"measured={report['checks'][name]['measured']!r}" for name in failed_checks
+    ]
+    passed = exit_code == 0 and report["all_pass"] is True
+    runtime_patch = {
+        "result": {
+            "case_id": case["case_id"],
+            status["field"]: status["passed"] if passed else status["failed"],
+            "export": {
+                "exit_code": exit_code,
+                "all_pass": report["all_pass"],
+                "failed_checks": failed_checks,
+                "failure_reasons": failure_reasons,
+                "argv": list(argv),
+            },
+            "artifacts": {"figure": figure, "preflight": preflight_artifact},
+        }
+    }
+    merged = deep_merge(case, runtime_patch)
+    atomic_write_json(result_path, merged)
+
+    # Reload all sources to catch truncation, stale hashes, lost deep fields and contradictions.
+    reloaded_case = json.loads(case_path.read_text(encoding="utf-8"))
+    reloaded_preflight = json.loads(preflight_path.read_text(encoding="utf-8"))
+    reloaded_result = json.loads(result_path.read_text(encoding="utf-8"))
+    expected = deep_merge(reloaded_case, runtime_patch)
+    errors = preservation_differences(reloaded_case, reloaded_result, runtime_patch)
+    if not exact_json_equal(reloaded_result, expected):
+        errors.append("result does not equal the complete case plus the exact runtime patch")
+    if reloaded_result.get("case_id") != reloaded_case["case_id"]:
+        errors.append("root case_id changed")
+    if reloaded_result.get("output_contract") != contract:
+        errors.append("output_contract changed")
+    runtime = reloaded_result.get("result", {})
+    calculated = (bool(reloaded_preflight["checks"]) and
+                  all(item["pass"] is True for item in reloaded_preflight["checks"].values()))
+    actual_failed = [name for name, item in reloaded_preflight["checks"].items() if item["pass"] is False]
+    export = runtime.get("export", {})
+    if reloaded_preflight["all_pass"] is not calculated or export.get("all_pass") is not calculated:
+        errors.append("all_pass is not the logical AND of current preflight checks")
+    if export.get("exit_code") != exit_code:
+        errors.append("export.exit_code does not match the process outcome")
+    if export.get("failed_checks") != actual_failed:
+        errors.append("export.failed_checks does not match current preflight")
+    reasons = export.get("failure_reasons")
+    if not isinstance(reasons, list) or len(reasons) != len(actual_failed):
+        errors.append("failure_reasons do not correspond one-to-one with failed checks")
+    expected_status = status["passed"] if exit_code == 0 and calculated else status["failed"]
+    if runtime.get(status["field"]) != expected_status:
+        errors.append("result status contradicts exit_code/all_pass")
+    required = contract.get("required_runtime_fields", [])
+    if not isinstance(required, list) or any(not isinstance(key, str) for key in required):
+        errors.append("required_runtime_fields must be an array of strings")
+    elif any(key not in runtime for key in required):
+        errors.append("one or more required runtime fields are absent")
+    for name, actual, resolved in (("figure", figure_path, resolved_figure),
+                                   ("preflight", preflight_path, resolved_preflight)):
+        item = runtime.get("artifacts", {}).get(name, {})
+        locator = item.get("path")
+        if not isinstance(locator, str) or resolve_artifact_locator(
+                locator, base, result_path, output_dir, case_path) != resolved:
+            errors.append(f"{name} locator changed or no longer resolves correctly")
+            continue
+        if actual is not None and resolved != actual.resolve():
+            errors.append(f"{name} locator does not identify this run's output")
+        exists = actual is not None and actual.is_file()
+        if item.get("exists") is not exists:
+            errors.append(f"{name} existence flag is not truthful")
+        if exists:
+            if item.get("bytes") != actual.stat().st_size or item.get("sha256") != sha256_file(actual):
+                errors.append(f"{name} byte count or SHA-256 is stale")
+        elif item.get("bytes") is not None or item.get("sha256") is not None:
+            errors.append(f"missing {name} has fabricated byte/hash data")
+    if errors:
+        raise ExportError("Result contract reload failed: " + "; ".join(errors))
+    return merged
+
+
+def main(argv, case_file=None, result_root=None):
     if len(argv) != 4:
         print("Usage: export_artwork.py <requirements.json> <artwork.py> <output-directory>", file=sys.stderr)
         return 1
     requirements_path, script_path = Path(argv[1]), Path(argv[2])
     output_dir = Path(argv[3])
+    env_case = os.environ.get("EXPORT_ARTWORK_CASE_FILE")
+    env_root = os.environ.get("EXPORT_ARTWORK_RESULT_ROOT")
+    case_path = Path(case_file if case_file is not None else env_case or "/input/case.json")
+    injected_root = result_root is not None or env_root is not None
+    delivery_root = Path(result_root if result_root is not None else env_root or "/app/output")
+    case_mode = case_path.is_file()
+    case = None
+    result_path = None
+    if case_mode:
+        try:
+            case = json.loads(case_path.read_text(encoding="utf-8"))
+            if not isinstance(case, dict) or not isinstance(case.get("output_contract"), dict):
+                raise ExportError("Official case JSON must be an object containing output_contract")
+            result_path = resolve_result_path(case["output_contract"], delivery_root, injected_root)
+            protected_inputs = {case_path.resolve(), requirements_path.resolve(), script_path.resolve()}
+            if result_path in protected_inputs:
+                raise ExportError("result_file must not overwrite an input file")
+            result_path.parent.mkdir(parents=True, exist_ok=True)
+            if result_path.exists():
+                result_path.unlink()  # A stale result must never be mistaken for this run.
+        except Exception as exc:
+            print(f"Result contract initialization failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 1
     output_dir.mkdir(parents=True, exist_ok=True)
     report = {"file_name": None, "checks": {}, "warnings": [], "render": {"status": "not_run"}}
     fig = None
+    output = None
+    exit_code = 1
 
     def add(name, required, measured, passed):
         report["checks"][name] = {"required": required, "measured": measured, "pass": bool(passed)}
@@ -721,6 +973,8 @@ def main(argv):
         config = json.loads(requirements_path.read_text(encoding="utf-8"))
         req = parse_requirements(config)
         output = output_dir / req["file_name"]
+        if output.exists():
+            output.unlink()  # Do not associate an artifact left by an earlier invocation.
         report["file_name"] = req["file_name"]
         report["requirements"] = req
         fig = load_figure(script_path)
@@ -884,15 +1138,23 @@ def main(argv):
             edge = report["render"]["edge"]
             add("rendered_edge_clearance", True, edge, edge["edge_content_pixels"] == 0)
         write_report(output_dir, report)
-        return 0 if report["all_pass"] else 2
+        exit_code = 0 if report["all_pass"] else 2
     except Exception as exc:
         add("execution", "successful export and inspection", f"{type(exc).__name__}: {exc}", False)
         write_report(output_dir, report)
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
-        return 1
+        exit_code = 1
     finally:
         if fig is not None:
             plt.close(fig)
+
+    if case_mode:
+        try:
+            finalize_result(case, case_path, result_path, output_dir, report, exit_code, argv, output)
+        except Exception as exc:
+            print(f"Result contract finalization failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 1
+    return exit_code
 
 
 if __name__ == "__main__":
